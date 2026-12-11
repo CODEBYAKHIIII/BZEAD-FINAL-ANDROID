@@ -32,9 +32,16 @@ object SupabaseClient {
     private const val PRODUCT_FIELDS =
         "id,public_product_id,name,slug,description,price,mrp,discount_price,currency,image_url,images,seller_id,category,brand,stock,rating,review_count,is_featured,tags,item_condition,created_at"
 
-    /** Android storefront currently prices for India; keep aligned with the web destination country. */
-    const val STOREFRONT_COUNTRY = "India"
-    private const val STOREFRONT_CURRENCY = "INR"
+    /** Destination selected from the user's profile; guests use the US storefront. */
+    @Volatile var storefrontCountry: String = "United States"
+        private set
+    @Volatile var storefrontCurrency: String = "USD"
+        private set
+
+    fun setStorefront(countryName: String, currencyCode: String) {
+        storefrontCountry = countryName.trim().ifBlank { "United States" }
+        storefrontCurrency = currencyCode.trim().uppercase().ifBlank { "USD" }
+    }
     private const val EXCHANGE_RATE_CACHE_MS = 60 * 60 * 1000L
     private var exchangeRatesCache: Map<String, Double> = emptyMap()
     private var exchangeRatesFetchedAt: Long = 0L
@@ -146,7 +153,7 @@ object SupabaseClient {
             price = price,
             originalPrice = price,
             mrp = price,
-            currencyCode = o.text("currency").trim().uppercase().ifEmpty { "INR" },
+            currencyCode = o.text("currency").trim().uppercase(),
             discountPercent = 0,
             rating = if (o.isNull("rating")) 0f else o.optDouble("rating", 0.0).toFloat(),
             ratingCount = reviews,
@@ -205,11 +212,11 @@ object SupabaseClient {
     /** Same USD-base conversion formula used by the website: amount / sourceRate * targetRate. */
     private suspend fun convertPrice(amount: Double, sourceCurrency: String): Double {
         if (!amount.isFinite() || amount == 0.0) return 0.0
-        val from = sourceCurrency.trim().uppercase().ifEmpty { STOREFRONT_CURRENCY }
-        if (from == STOREFRONT_CURRENCY) return amount
+        val from = sourceCurrency.trim().uppercase()
+        if (from.isEmpty() || from == storefrontCurrency)
         val rates = fetchExchangeRates()
         val sourceRate = rates[from] ?: return amount
-        val targetRate = rates[STOREFRONT_CURRENCY] ?: return amount
+        val targetRate = rates[storefrontCurrency] ?: return amount
         if (sourceRate <= 0.0 || targetRate <= 0.0) return amount
         return amount / sourceRate * targetRate
     }
@@ -217,7 +224,7 @@ object SupabaseClient {
     /** Selling price and markup MRP from the public price RPC, keyed by product id. */
     private suspend fun fetchPublicPrices(ids: List<String>): Map<String, Pair<Double, Double>> {
         if (ids.isEmpty()) return emptyMap()
-        val body = JSONObject().put("p_product_ids", JSONArray(ids.distinct())).put("p_country", STOREFRONT_COUNTRY)
+        val body = JSONObject().put("p_product_ids", JSONArray(ids.distinct())).put("p_country", storefrontCountry)
         val r = SupabaseRest.request("POST", "rpc/get_public_product_prices", ANON_KEY, body.toString())
         if (!r.ok) return emptyMap()
         return r.rows.objects().associate {
@@ -225,9 +232,9 @@ object SupabaseClient {
         }
     }
 
-    /** Web PDP equivalent: RPC prices (including variant override) converted from product currency to INR. */
+    /** Web PDP equivalent: RPC prices (including variant override) converted to the active storefront currency. */
     suspend fun fetchVariantPublicPrice(productId: String, overridePrice: Double?, sourceCurrency: String): Pair<Double, Double>? {
-        val body = JSONObject().put("p_product_ids", JSONArray().put(productId)).put("p_country", STOREFRONT_COUNTRY)
+        val body = JSONObject().put("p_product_ids", JSONArray().put(productId)).put("p_country", storefrontCountry)
         val path = if (overridePrice != null && overridePrice > 0) {
             body.put("p_price_overrides", JSONObject().put(productId, overridePrice))
             "rpc/get_public_product_prices_with_overrides"
@@ -248,7 +255,7 @@ object SupabaseClient {
         val prices = fetchPublicPrices(products.map { it.id })
         return products.map { p ->
             val rpcPair = prices[p.id]
-            val sourceCurrency = p.currencyCode.ifEmpty { STOREFRONT_CURRENCY }
+            val sourceCurrency = p.currencyCode.ifEmpty { storefrontCurrency }
             val sellingSource = rpcPair?.first?.takeIf { it > 0.0 } ?: p.price
             val markupSource = rpcPair?.second?.takeIf { it > 0.0 } ?: p.originalPrice
             val selling = convertPrice(sellingSource, sourceCurrency)
