@@ -213,7 +213,7 @@ object SupabaseClient {
     private suspend fun convertPrice(amount: Double, sourceCurrency: String): Double {
         if (!amount.isFinite() || amount == 0.0) return 0.0
         val from = sourceCurrency.trim().uppercase()
-        if (from.isEmpty() || from == storefrontCurrency)
+        if (from.isEmpty() || from == storefrontCurrency) return amount
         val rates = fetchExchangeRates()
         val sourceRate = rates[from] ?: return amount
         val targetRate = rates[storefrontCurrency] ?: return amount
