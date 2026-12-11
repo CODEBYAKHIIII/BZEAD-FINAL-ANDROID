@@ -267,7 +267,10 @@ fun CheckoutScreen(
                 ) {
                     Text("PAYMENT METHOD", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F1111), letterSpacing = 0.5.sp)
                     Text(
-                        "Pay securely with UPI, cards, net banking or wallets. A secure Razorpay window will open when you continue.",
+                        if ((prepared?.quote?.currency ?: "INR").equals("INR", true))
+                            "Pay securely with UPI, cards, net banking or wallets. A secure Razorpay window will open when you continue."
+                        else
+                            "Pay securely using an eligible international credit or debit card in ${prepared?.quote?.currency}. A secure Razorpay window will open when you continue.",
                         fontSize = 14.sp, color = Color(0xFF4B5563)
                     )
                     Button(
