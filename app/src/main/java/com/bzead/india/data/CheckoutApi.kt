@@ -56,7 +56,8 @@ data class CheckoutQuote(
     /** Verified variant id / sku per input item (null when the product has no variants). */
     val variantIds: List<String?>,
     val variantSkus: List<String?>,
-    val minimumOrder: MinimumOrderConstraint?
+    val minimumOrder: MinimumOrderConstraint?,
+    val currency: String = "INR"
 )
 
 data class RazorpayOrder(val orderId: String, val keyId: String, val amount: Long, val currency: String)
@@ -344,9 +345,6 @@ internal object CheckoutApi {
         token: String
     ): CheckoutQuote {
         val cleaned = destinationCountry.trim()
-        if (cleaned.isNotEmpty() && norm(cleaned) !in INDIA_TOKENS) {
-            throw CheckoutException("BZEAD.IN checkout only supports delivery addresses in India.")
-        }
         val filtered = items.filter { it.productId.isNotBlank() && it.quantity > 0 }
         if (filtered.isEmpty()) {
             return CheckoutQuote(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, emptyList(), emptyList(), emptyList(), null)
@@ -390,7 +388,8 @@ internal object CheckoutApi {
                 "&product_id=${ids(productIds)}&is_active=eq.true",
             token
         )
-        val countriesRes = get("countries?select=id,country_name,country_code,short_code,iso2&is_active=eq.true", token)
+        val countriesRes = get("countries?select=id,country_name,country_code,short_code,iso2,currency_code,exchange_rate&is_active=eq.true", token)
+        val shippingConfigRes = get("shipping_provider_config?select=country_code,provider,domestic,international&active=eq.true", token)
         val unitsRes = get("measurement_units?select=id,code&is_active=eq.true", token)
         val minRulesRes = SupabaseRest.request("POST", "rpc/get_active_checkout_min_order_rules", token, "{}")
         if (!minRulesRes.ok) throw CheckoutException("[checkoutPricing] Failed to load minimum-order rules: ${minRulesRes.error}")
@@ -420,6 +419,7 @@ internal object CheckoutApi {
         }
 
         val countryRows = rows(countriesRes)
+        val shippingConfigs = rows(shippingConfigRes)
         val unitCodeById = rows(unitsRes).filter { str(it, "id").isNotEmpty() }
             .associate { str(it, "id") to str(it, "code").uppercase() }
 
@@ -428,6 +428,16 @@ internal object CheckoutApi {
                 .any { it in destinationTokenSet }
         }
         val destinationCountryId = destinationCountryRow?.let { str(it, "id") }?.ifEmpty { null }
+        val targetCurrency = destinationCountryRow?.let { str(it, "currency_code").trim().uppercase() }.orEmpty().ifEmpty { "INR" }
+        val currencyRates = countryRows.mapNotNull { row -> val code = str(row, "currency_code").trim().uppercase(); val rate = finiteNum(row, "exchange_rate"); if (code.isNotEmpty() && rate > 0.0) code to rate else null }.toMap()
+        fun convertCurrency(amount: Double, from: String, to: String): Double {
+            val source = from.trim().uppercase(); val target = to.trim().uppercase()
+            if (source == target || amount == 0.0) return amount
+            val fromRate = currencyRates[source] ?: throw CheckoutException("Exchange rate for " + source + " is unavailable.")
+            val toRate = currencyRates[target] ?: throw CheckoutException("Exchange rate for " + target + " is unavailable.")
+            return amount / fromRate * toRate
+        }
+        val shippoIntlCodes = shippingConfigs.filter { str(it, "provider").equals("shippo", true) && it.optBoolean("international") }.map { str(it, "country_code").uppercase() }.toSet()
 
         if (destinationCountryId != null) {
             val r = get(
@@ -493,11 +503,6 @@ internal object CheckoutApi {
                 (destinationCountryId != null && effectiveOriginCountryId.isNotEmpty() && effectiveOriginCountryId == destinationCountryId) ||
                     (effectiveOriginToken.isNotEmpty() && effectiveOriginToken == destinationToken) ||
                     (productOriginToken.isNotEmpty() && productOriginToken == destinationToken)
-            if (!isDomestic) {
-                throw CheckoutException(
-                    "\"${item.productName}\" ships from outside India. Orders with international-origin products cannot be priced in the Android app yet."
-                )
-            }
 
             val variant = variantPrices[index]
             val hasMarkup = variant == null && markupPrice.containsKey(item.productId)
@@ -509,13 +514,12 @@ internal object CheckoutApi {
             val sourceCurrency = if (variant != null || hasMarkup) {
                 (productRow?.let { str(it, "currency") }.orEmpty().ifEmpty { "INR" }).uppercase()
             } else "INR"
-            if (sourceCurrency != "INR") {
-                throw CheckoutException("Live currency conversion is temporarily unavailable. Please try again in a moment.")
-            }
             val sourceLineTotal = sourceUnitPrice * item.quantity
+            val convertedUnitPrice = r2(convertCurrency(sourceUnitPrice, sourceCurrency, targetCurrency))
+            val convertedLineTotal = r2(convertCurrency(sourceLineTotal, sourceCurrency, targetCurrency))
 
             val originKey = norm(effectiveOriginIso2.ifEmpty { effectiveOriginToken.ifEmpty { productOriginToken } })
-            if (originKey.isNotEmpty()) subtotalInrByOrigin[originKey] = (subtotalInrByOrigin[originKey] ?: 0.0) + sourceLineTotal
+            if (originKey.isNotEmpty()) subtotalInrByOrigin[originKey] = (subtotalInrByOrigin[originKey] ?: 0.0) + convertCurrency(sourceLineTotal, sourceCurrency, "INR")
 
             var discount = 0.0
             for (offer in offersByProduct[item.productId].orEmpty()) {
@@ -565,11 +569,11 @@ internal object CheckoutApi {
                 )
             }
 
-            unitPrices.add(r2(sourceUnitPrice))
+            unitPrices.add(convertedUnitPrice)
             variantIds.add(variant?.first?.id)
             variantSkus.add(variant?.first?.sku)
-            lineTotals.add(r2(sourceLineTotal))
-            offerDiscounts.add(r2(discount))
+            lineTotals.add(convertedLineTotal)
+            offerDiscounts.add(r2(convertCurrency(discount, sourceCurrency, targetCurrency)))
             shippingTotals.add(r2(placeholderTotal))
         }
 
@@ -581,13 +585,23 @@ internal object CheckoutApi {
             val shareBase = if (totalWeight > 0) totalWeight else 1.0
 
             val cardAmount = if (destinationCountryId != null) rateCardStandardAmount(first.originCountryId, destinationCountryId, chargeable, token) else null
-            val rate = cardAmount ?: shiprocketStandardRate(first.pickupPincode, destPostal, chargeable)
-            if (rate != null && rate >= 0) {
-                for (line in group) {
-                    shippingTotals[line.lineIndex] = r2(rate * (line.weightPerUnitKg * line.quantity / shareBase))
-                }
+            val originIso = isoById[first.originCountryId].orEmpty().uppercase()
+            val destinationIso = destinationIsoToken
+            val liveRate: Pair<Double, String>? = if (cardAmount != null) cardAmount else if (originIso == destinationIso) {
+                shiprocketStandardRate(first.pickupPincode, destPostal, chargeable)?.let { it to "INR" }
+            } else if (originIso in shippoIntlCodes) {
+                shippoStandardRate(originIso, first.pickupPincode, destinationIso, destPostal, chargeable,
+                    group.maxOf { it.lengthCm }, group.maxOf { it.widthCm }, group.maxOf { it.heightCm }, token)
             } else {
-                for (line in group) shippingTotals[line.lineIndex] = r2(line.fallbackShippingTotal)
+                shiprocketInternationalStandardRate(first.pickupPincode, str(destinationCountryRow ?: JSONObject(), "country_name").ifEmpty { country }, destPostal, chargeable, token)?.let { it to "INR" }
+            }
+            if (liveRate != null && liveRate.first >= 0) {
+                val rateInTarget = convertCurrency(liveRate.first, liveRate.second, targetCurrency)
+                for (line in group) shippingTotals[line.lineIndex] = r2(rateInTarget * (line.weightPerUnitKg * line.quantity / shareBase))
+            } else if (originIso != destinationIso) {
+                throw CheckoutException("Live international shipping rates are unavailable for " + country + ". Please try again later.")
+            } else {
+                for (line in group) shippingTotals[line.lineIndex] = r2(convertCurrency(line.fallbackShippingTotal, "INR", targetCurrency))
             }
         }
 
@@ -619,11 +633,12 @@ internal object CheckoutApi {
             unitPrices = unitPrices,
             variantIds = variantIds,
             variantSkus = variantSkus,
-            minimumOrder = minimum
+            minimumOrder = minimum,
+            currency = targetCurrency
         )
     }
 
-    private suspend fun rateCardStandardAmount(originCountryId: String, destinationCountryId: String, weightKg: Double, token: String): Double? {
+    private suspend fun rateCardStandardAmount(originCountryId: String, destinationCountryId: String, weightKg: Double, token: String): Pair<Double, String>? {
         if (originCountryId.isEmpty() || destinationCountryId.isEmpty() || weightKg <= 0) return null
         val r = get(
             "product_origin_destination_shipping_rates?select=weight_band_unit,weight_band_from,weight_band_to,currency_code,standard_shipping_amount" +
@@ -641,11 +656,33 @@ internal object CheckoutApi {
             val last = index == list.lastIndex
             if (w >= from && (w < to || (last && w <= to))) {
                 val currency = str(row, "currency_code").trim().uppercase().ifEmpty { "INR" }
-                if (currency != "INR") throw CheckoutException("Live currency conversion is temporarily unavailable. Please try again in a moment.")
-                return max(0.0, finiteNum(row, "standard_shipping_amount"))
+                return max(0.0, finiteNum(row, "standard_shipping_amount")) to currency
             }
         }
         return null
+    }
+
+    private suspend fun shippoStandardRate(fromCountry: String, fromZip: String, toCountry: String, toZip: String, weightKg: Double, lengthCm: Double, widthCm: Double, heightCm: Double, token: String): Pair<Double, String>? {
+        if (fromCountry.isBlank() || fromZip.isBlank() || toCountry.isBlank() || toZip.isBlank()) return null
+        val body = JSONObject().put("from_country", fromCountry).put("from_zip", fromZip).put("to_country", toCountry).put("to_zip", toZip)
+            .put("weight_g", Math.round(weightKg * 1000)).put("length_cm", lengthCm).put("width_cm", widthCm).put("height_cm", heightCm)
+        val res = SupabaseRest.callFunction("shippo-rate", token, body)
+        if (!res.ok) return null
+        val json = res.json() ?: return null
+        val standard = json.optJSONObject("tiers")?.optJSONObject("standard") ?: json.optJSONObject("cheapest") ?: return null
+        val rate = finiteNum(standard, "rate")
+        val currency = str(standard, "currency").uppercase()
+        return if (rate >= 0 && currency.isNotBlank()) rate to currency else null
+    }
+
+    private suspend fun shiprocketInternationalStandardRate(pickup: String, destinationCountry: String, destinationPostal: String, weightKg: Double, token: String): Double? {
+        if (pickup.isBlank() || destinationCountry.isBlank() || weightKg <= 0) return null
+        val body = JSONObject().put("pickup_postcode", pickup).put("delivery_country", destinationCountry).put("delivery_postcode", destinationPostal).put("weight", weightKg)
+        val res = SupabaseRest.callFunction("shiprocket-rate", token, body)
+        if (!res.ok) return null
+        val tiers = res.json()?.optJSONArray("tiers") ?: return null
+        val standard = (0 until tiers.length()).mapNotNull { tiers.optJSONObject(it) }.firstOrNull { str(it, "tier") == "standard" } ?: return null
+        return finiteNum(standard, "rate").takeIf { it > 0 }
     }
 
     /** Web `fetchShiprocketDomesticRate`: the standard tier rate, or null on any failure. */
