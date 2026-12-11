@@ -1138,7 +1138,7 @@ object BzeadRepository {
         val missing = CheckoutApi.productsMissingWeight(items.map { it.productId }, token)
         val pin = address.pinCode.replace(Regex("\\s+"), "")
         var serviceable = true
-        if (pin.length == 6) {
+        if (CheckoutApi.isIndiaCountry(address.country) && pin.length == 6) {
             serviceable = CheckoutApi.isServiceable(pin, items.firstOrNull()?.sellerId ?: session?.userId.orEmpty(), token)
         }
         var eta: String? = null
@@ -1255,7 +1255,7 @@ object BzeadRepository {
             val token = checkoutToken()
             val pin = address.pinCode.replace(Regex("\\s+"), "")
             val sellerId = items.firstOrNull()?.sellerId ?: uid
-            if (pin.length == 6 && !CheckoutApi.isServiceable(pin, sellerId, token)) {
+            if (CheckoutApi.isIndiaCountry(address.country) && pin.length == 6 && !CheckoutApi.isServiceable(pin, sellerId, token)) {
                 _checkoutState.value = CheckoutState.Failure(CheckoutApi.PINCODE_NOT_SERVICEABLE)
                 return
             }
