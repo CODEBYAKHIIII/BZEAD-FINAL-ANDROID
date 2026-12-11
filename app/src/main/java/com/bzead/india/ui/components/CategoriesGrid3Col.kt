@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material3.Icon
@@ -79,7 +82,6 @@ fun CategoriesGrid3Col(
     categories: List<CategoryItem>,
     onCategoryClick: (String) -> Unit
 ) {
-    if (categories.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -87,13 +89,43 @@ fun CategoriesGrid3Col(
             .padding(vertical = 12.dp)
             .testTag("categories_grid_3col")
     ) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(categories.take(16)) { cat ->
-                CategoryCircle(cat) { onCategoryClick(cat.id) }
+        if (categories.isEmpty()) {
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(5) {
+                    Column(
+                        modifier = Modifier.width(64.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF334155))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(10.dp)
+                                .width(48.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFF334155))
+                        )
+                    }
+                }
+            }
+        } else {
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(categories.take(16)) { cat ->
+                    CategoryCircle(cat) { onCategoryClick(cat.id) }
+                }
             }
         }
     }
