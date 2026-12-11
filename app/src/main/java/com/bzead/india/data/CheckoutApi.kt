@@ -848,19 +848,16 @@ internal object CheckoutApi {
 
     // ---------- Razorpay + order recovery ----------
 
-    suspend fun createRazorpayOrder(token: String, amountPaise: Long, customerId: String, itemCount: Int): RazorpayOrder {
-        val body = JSONObject()
-            .put("amount", amountPaise)
-            .put("currency", "INR")
-            .put("notes", JSONObject().put("customer_id", customerId).put("item_count", itemCount.toString()))
-        val res = SupabaseRest.callFunction("create-razorpay-order", token, body)
+    suspend fun createRazorpayOrder(token: String, amountMinor: Long, currency: String, customerId: String, itemCount: Int): RazorpayOrder {
+        val body = JSONObject().put("amount", amountMinor).put("currency", currency.uppercase()).put("item_count", itemCount)
+        val res = SupabaseRest.callFunction("android-razorpay-create-order", token, body)
         val json = res.json()
         val errorText = json?.let { str(it, "error") }.orEmpty()
         if (!res.ok) throw CheckoutException(errorText.ifEmpty { "Failed to initialize payment" })
         val orderId = json?.let { str(it, "orderId") }.orEmpty()
         val keyId = json?.let { str(it, "keyId") }.orEmpty()
         if (orderId.isEmpty() || keyId.isEmpty()) throw CheckoutException(errorText.ifEmpty { "Failed to initialize payment" })
-        return RazorpayOrder(orderId, keyId, json!!.optLong("amount", amountPaise), str(json, "currency").ifEmpty { "INR" })
+        return RazorpayOrder(orderId, keyId, json!!.optLong("amount", amountMinor), str(json, "currency").ifEmpty { currency.uppercase() })
     }
 
     suspend fun verifyPayment(token: String, payment: RazorpayPayment): VerifyOutcome {
@@ -869,7 +866,7 @@ internal object CheckoutApi {
             .put("razorpay_payment_id", payment.paymentId)
             .put("razorpay_order_id", payment.orderId)
             .put("razorpay_signature", payment.signature)
-        val res = SupabaseRest.callFunction("razorpay-webhook", token, body)
+        val res = SupabaseRest.callFunction("android-razorpay-verify-payment", token, body)
         val json = res.json()
         if (res.code == 202) return VerifyOutcome.Pending
         if (!res.ok) {
@@ -931,7 +928,8 @@ internal object CheckoutApi {
         actualShippingCost: Double,
         platformShippingMargin: Double,
         expectedDeliveryDate: String?,
-        expectedDeliveryDays: Int?
+        expectedDeliveryDays: Int?,
+        currency: String = "INR"
     ): JSONObject {
         val rpcItems = JSONArray()
         for (item in items) {
@@ -965,7 +963,7 @@ internal object CheckoutApi {
             .put("p_phone", customerPhone?.ifEmpty { null } ?: JSONObject.NULL)
             .put("p_notes", notes?.ifEmpty { null } ?: JSONObject.NULL)
             .put("p_payment_intent_id", paymentIntentId)
-            .put("p_currency", "INR")
+            .put("p_currency", currency.uppercase())
             .put("p_shipping_charge", shippingAmount)
             .put("p_actual_shipping_cost", actualShippingCost)
             .put("p_platform_shipping_margin", platformShippingMargin)
