@@ -228,11 +228,24 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
                 val authLoading by BzeadRepository.isAuthLoading.collectAsState()
 
                 androidx.compose.runtime.LaunchedEffect(currentScreen, isLoggedIn, authLoading) {
-                    if (authLoading) return@LaunchedEffect
-                    if (!isLoggedIn && currentScreen.requiresBuyerAuth()) {
-                        pendingLoginDestination = currentScreen
+                    if (authLoading || currentScreen == AppScreen.Splash) return@LaunchedEffect
+
+                    val publicAuthScreens = currentScreen == AppScreen.Login ||
+                        currentScreen == AppScreen.Signup ||
+                        currentScreen == AppScreen.ForgotPassword ||
+                        currentScreen is AppScreen.OTPVerification ||
+                        currentScreen is AppScreen.NewPassword
+
+                    // The storefront is private: unauthenticated visitors stay in the auth flow.
+                    if (!isLoggedIn && !publicAuthScreens) {
+                        pendingLoginDestination = null
                         currentScreen = AppScreen.Login
-                    } else if (isLoggedIn && (currentScreen == AppScreen.Login || currentScreen == AppScreen.Signup)) {
+                    } else if (isLoggedIn && publicAuthScreens &&
+                        currentScreen != AppScreen.ForgotPassword &&
+                        currentScreen !is AppScreen.OTPVerification &&
+                        currentScreen !is AppScreen.NewPassword
+                    ) {
+                        pendingLoginDestination = null
                         currentScreen = AppScreen.Home
                     }
                 }
@@ -373,7 +386,8 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
                                 is AppScreen.Splash -> {
                                     SplashScreen(
                                         onSplashFinished = {
-                                            navigateTo(AppScreen.Home)
+                                            currentScreen = if (isLoggedIn) AppScreen.Home else AppScreen.Login
+                                            pendingLoginDestination = null
                                         }
                                     )
                                 }
@@ -550,7 +564,7 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
                                     LoginScreen(
                                         onNavigateBack = {
                                             pendingLoginDestination = null
-                                            currentScreen = AppScreen.Home
+                                            (context as? Activity)?.finish()
                                         },
                                         onNavigateToSignup = {
                                             pendingLoginDestination = null
@@ -561,8 +575,8 @@ class MainActivity : ComponentActivity(), com.razorpay.PaymentResultWithDataList
                                             currentScreen = AppScreen.ForgotPassword
                                         },
                                         onLoginSuccess = {
-                                            currentScreen = pendingLoginDestination ?: AppScreen.Home
                                             pendingLoginDestination = null
+                                            currentScreen = AppScreen.Home
                                             loginSuccessMessage = null
                                         },
                                         initialSuccessMessage = loginSuccessMessage
