@@ -513,7 +513,7 @@ internal object CheckoutApi {
             }
             val sourceCurrency = if (variant != null || hasMarkup) {
                 (productRow?.let { str(it, "currency") }.orEmpty().ifEmpty { "INR" }).uppercase()
-            } else "INR"
+            } else (productRow?.let { str(it, "currency") }.orEmpty().ifEmpty { "INR" }).uppercase()
             val sourceLineTotal = sourceUnitPrice * item.quantity
             val convertedUnitPrice = r2(convertCurrency(sourceUnitPrice, sourceCurrency, targetCurrency))
             val convertedLineTotal = r2(convertCurrency(sourceLineTotal, sourceCurrency, targetCurrency))
@@ -549,6 +549,9 @@ internal object CheckoutApi {
 
             val placeholderTotal = SHIPROCKET_PLACEHOLDER_PER_UNIT * item.quantity
             val pickup = kycPostalBySeller[sellerId].orEmpty()
+            if (!isDomestic && (productRow == null || destPostal.isEmpty() || pickup.isEmpty() || sellerId.isEmpty())) {
+                throw CheckoutException("International shipping details are incomplete for " + item.productName + ". Please contact the seller.")
+            }
             if (productRow != null && destPostal.isNotEmpty() && pickup.isNotEmpty() && sellerId.isNotEmpty()) {
                 val originCountryId = resolveCountryId(effectiveOriginToken, effectiveOriginCountryId)
                 val originIso = resolveIso(effectiveOriginToken, originCountryId)
@@ -629,7 +632,7 @@ internal object CheckoutApi {
             shipping = shipping,
             total = total,
             actualShippingCost = actualShippingCost,
-            platformShippingMargin = r2(INDIA_PLATFORM_SHIPPING_MARGIN),
+            platformShippingMargin = r2(convertCurrency(INDIA_PLATFORM_SHIPPING_MARGIN, "INR", targetCurrency)),
             unitPrices = unitPrices,
             variantIds = variantIds,
             variantSkus = variantSkus,
