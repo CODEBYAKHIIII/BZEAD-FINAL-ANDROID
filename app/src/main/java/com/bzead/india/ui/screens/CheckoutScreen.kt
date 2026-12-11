@@ -58,10 +58,21 @@ import com.bzead.india.data.CheckoutState
 import com.bzead.india.theme.BzeadHeaderNavy
 import com.bzead.india.ui.components.formatPrice
 import kotlinx.coroutines.CancellationException
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
 
 private val CoPrice = Color(0xFFB12704)
 private val CoLink = Color(0xFF007185)
 private val CoBorder = Color(0xFFDDDDDD)
+
+private fun formatCheckoutPrice(amount: Double, currencyCode: String): String {
+    val formatter = NumberFormat.getCurrencyInstance(Locale.US)
+    runCatching { Currency.getInstance(currencyCode.uppercase()) }.getOrNull()?.let { formatter.currency = it }
+    formatter.minimumFractionDigits = 2
+    formatter.maximumFractionDigits = 2
+    return formatter.format(amount)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -197,7 +208,7 @@ fun CheckoutScreen(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text("Total", fontSize = 12.sp, color = Color(0xFF6B7280))
-                        Text(formatPrice(total), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CoPrice)
+                        Text(formatCheckoutPrice(total, prepared?.quote?.currency ?: "INR"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CoPrice)
                     }
                 }
 
@@ -241,7 +252,7 @@ fun CheckoutScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
-                            value = "India", onValueChange = {}, readOnly = true,
+                            value = activeAddress?.country.orEmpty(), onValueChange = {}, readOnly = true,
                             placeholder = { Text("Country") }, modifier = Modifier.fillMaxWidth(), singleLine = true
                         )
                     }
@@ -285,7 +296,7 @@ fun CheckoutScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("Processing...", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         } else {
-                            Text("PAY NOW — ${formatPrice(total)}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("PAY NOW — ${formatCheckoutPrice(total, prepared?.quote?.currency ?: "INR")}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         }
                     }
                 }
