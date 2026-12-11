@@ -93,6 +93,8 @@ data class Product(
     val price: Double,
     val originalPrice: Double = price,
     val mrp: Double = originalPrice,
+    /** Original currency stored on the products row; public prices are converted to the storefront currency for display. */
+    val currencyCode: String = "INR",
     val discountPercent: Int = if (originalPrice > price) Math.round((1 - price / originalPrice) * 100).toInt() else 0,
     val rating: Float = 0f,
     val ratingCount: Int = 0,
