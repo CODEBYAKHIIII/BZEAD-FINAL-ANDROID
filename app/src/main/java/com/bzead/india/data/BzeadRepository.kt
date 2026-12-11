@@ -1263,6 +1263,8 @@ object BzeadRepository {
                 return
             }
             val tat = CheckoutApi.fetchTat(items.map { it.productId }, pin, token)
+            val expectedDays = maxOf(tat.maxTatDays, quote.estimatedDeliveryDays)
+            val expectedDate = if (quote.estimatedDeliveryDays > tat.maxTatDays) CheckoutApi.dateAfterDays(quote.estimatedDeliveryDays) else tat.maxExpectedDate
 
             val customerName = address.fullName.ifBlank { _userName.value.orEmpty() }
             val customerPhone = address.phoneNumber
@@ -1284,8 +1286,8 @@ object BzeadRepository {
             val enrichedShipping = JSONObject(shippingAddress.toString())
                 .put("full_name", customerName.ifEmpty { JSONObject.NULL })
                 .put("phone", customerPhone.ifEmpty { JSONObject.NULL })
-                .put("expected_delivery_days", if (tat.maxTatDays != 0) tat.maxTatDays else JSONObject.NULL)
-                .put("expected_delivery_date", tat.maxExpectedDate.ifEmpty { JSONObject.NULL })
+                .put("expected_delivery_days", if (expectedDays != 0) expectedDays else JSONObject.NULL)
+                .put("expected_delivery_date", expectedDate.ifEmpty { JSONObject.NULL })
 
             val productMeta = CheckoutApi.fetchProductMeta(items.map { it.productId }, token)
             val rpcParams = CheckoutApi.buildRpcParams(
@@ -1300,8 +1302,8 @@ object BzeadRepository {
                 shippingAmount = quote.shipping,
                 actualShippingCost = quote.actualShippingCost,
                 platformShippingMargin = quote.platformShippingMargin,
-                expectedDeliveryDate = tat.maxExpectedDate,
-                expectedDeliveryDays = tat.maxTatDays,
+                expectedDeliveryDate = expectedDate,
+                expectedDeliveryDays = expectedDays,
                 currency = quote.currency,
                 shippingProvider = quote.shippingProvider,
                 shippingRateId = quote.shippingRateId,
