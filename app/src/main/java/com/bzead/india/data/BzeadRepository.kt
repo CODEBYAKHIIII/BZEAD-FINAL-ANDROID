@@ -934,6 +934,8 @@ object BzeadRepository {
                 _userCountryId.value = trimmed
                 val country = SupabaseClient.fetchCountries().firstOrNull { it.id == trimmed }
                 _userCountry.value = country?.countryName
+                applyStorefront(country)
+                refreshHomeContent()
                 SupabaseAuth.updateUser(
                     token, JSONObject().put("data", JSONObject().put("country_id", trimmed))
                 )
@@ -1203,10 +1205,17 @@ object BzeadRepository {
         val m = quote.minimumOrder?.takeIf { !it.isMet } ?: return null
         val remaining = (m.minimumInr - m.currentSubtotalInr).coerceAtLeast(0.0)
         return "Minimum order for India-origin products shipping to ${address.country.trim().ifEmpty { "selected destination" }} is " +
-            "${formatInr(m.minimumInr)} (${formatInr(m.minimumInr)}). Add ${formatInr(remaining)} more to continue."
+            "${formatInr(m.minimumInr)} (${formatInr(m.minimumInr)}). Add ${formatStorefrontCurrency(remaining)} more to continue."
     }
 
-    private fun formatInr(v: Double): String = "₹" + java.text.DecimalFormat("#,##0.##").format(v)
+    private fun formatStorefrontCurrency(v: Double): String {
+        val formatter = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US)
+        runCatching { java.util.Currency.getInstance(SupabaseClient.storefrontCurrency) }
+            .getOrNull()?.let { formatter.currency = it }
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.format(v)
+    }
 
     class BillingAddress(val sameAsShipping: Boolean, val street: String, val city: String, val state: String, val postalCode: String)
 
@@ -1397,7 +1406,7 @@ object BzeadRepository {
         applyStorefront(null)
         authScope.launch {
             val countries = SupabaseClient.fetchCountries()
-            applyStorefront(countries.firstOrNull { it.countryName.equals("United States", ignoreCase = true) })
+            if (!_isLoggedIn.value) applyStorefront(countries.firstOrNull { it.countryName.equals("United States", ignoreCase = true) })
         }
         val refreshToken = store.loadRefreshToken()
         if (refreshToken == null) {
