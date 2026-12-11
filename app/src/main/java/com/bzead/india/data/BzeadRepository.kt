@@ -1195,9 +1195,9 @@ object BzeadRepository {
         if (base.isEmpty()) throw CheckoutException("Your cart is empty.")
         val quote = CheckoutApi.calculateQuote(base, address.country, address.pinCode, token)
         minimumOrderMessage(address, quote)?.let { throw CheckoutException(it) }
-        val amountPaise = Math.round(quote.total * 100)
-        if (amountPaise <= 0) throw CheckoutException("Invalid checkout total. Please return to review and try again.")
-        val order = CheckoutApi.createRazorpayOrder(token, amountPaise, uid, base.size)
+        val amountMinor = CheckoutApi.amountToMinorUnits(quote.total, quote.currency)
+        if (amountMinor <= 0) throw CheckoutException("Invalid checkout total. Please return to review and try again.")
+        val order = CheckoutApi.createRazorpayOrder(token, amountMinor, quote.currency, uid, base.size)
         return PreparedPayment(applyQuote(base, quote), quote, address, order)
     }
 
@@ -1271,7 +1271,7 @@ object BzeadRepository {
                 .put("state", address.state)
                 .put("postalCode", address.pinCode)
                 .put("country", address.country)
-                .put("countryCode", "IN")
+                .put("countryCode", CheckoutApi.resolveCountryIso2(address.country, token).ifEmpty { address.country })
             val billingAddress = if (billing.sameAsShipping) JSONObject(shippingAddress.toString())
             else JSONObject(shippingAddress.toString())
                 .put("street", billing.street)
@@ -1298,7 +1298,8 @@ object BzeadRepository {
                 actualShippingCost = quote.actualShippingCost,
                 platformShippingMargin = quote.platformShippingMargin,
                 expectedDeliveryDate = tat.maxExpectedDate,
-                expectedDeliveryDays = tat.maxTatDays
+                expectedDeliveryDays = tat.maxTatDays,
+                currency = quote.currency
             )
 
             if (!CheckoutApi.saveSnapshot(token, uid, paymentIntentId, rpcParams)) {
