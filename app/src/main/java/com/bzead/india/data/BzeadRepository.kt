@@ -95,6 +95,19 @@ object BzeadRepository {
     private val _userCountryId = MutableStateFlow<String?>(null)
     val userCountryId: StateFlow<String?> = _userCountryId.asStateFlow()
 
+    private val _storefrontCountry = MutableStateFlow("United States")
+    val storefrontCountry: StateFlow<String> = _storefrontCountry.asStateFlow()
+    private val _storefrontCurrency = MutableStateFlow("USD")
+    val storefrontCurrency: StateFlow<String> = _storefrontCurrency.asStateFlow()
+
+    private fun applyStorefront(country: CountryItem?) {
+        val name = country?.countryName?.takeIf { it.isNotBlank() } ?: "United States"
+        val currency = country?.currencyCode?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: "USD"
+        _storefrontCountry.value = name
+        _storefrontCurrency.value = currency
+        SupabaseClient.setStorefront(name, currency)
+    }
+
     private var sessionStore: SessionStore? = null
     private var session: AuthSession? = null
     private val authScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -951,10 +964,14 @@ object BzeadRepository {
         } else if (profile != null && profile.isNull("country_id") && id != null) {
             SupabaseAuth.fillProfileCountry(token, uid, id)
         }
+        val countries = SupabaseClient.fetchCountries()
+        val selectedCountry = id?.let { countryId -> countries.firstOrNull { it.id == countryId } }
+            ?: countries.firstOrNull { it.countryName.equals("United States", ignoreCase = true) }
         _userCountryId.value = id
-        _userCountry.value = id?.let { countryId ->
-            SupabaseClient.fetchCountries().firstOrNull { it.id == countryId }?.countryName
-        }
+        _userCountry.value = selectedCountry?.countryName
+        applyStorefront(selectedCountry)
+        // Re-fetch RPC prices after resolving the saved profile country.
+        refreshHomeContent()
     }
 
     private fun defaultNotificationPreferences(): JSONObject = JSONObject()
@@ -1375,6 +1392,12 @@ object BzeadRepository {
                 _wishlistProductIds.value = (0 until arr.length()).map { arr.getString(it) }.toSet()
             } catch (_: Exception) { }
         }
+        // Guest pricing is always USD, independent of device location.
+        applyStorefront(null)
+        authScope.launch {
+            val countries = SupabaseClient.fetchCountries()
+            applyStorefront(countries.firstOrNull { it.countryName.equals("United States", ignoreCase = true) })
+        }
         val refreshToken = store.loadRefreshToken()
         if (refreshToken == null) {
             _isAuthLoading.value = false
@@ -1428,6 +1451,7 @@ object BzeadRepository {
         _userPhone.value = null
         _userCountry.value = null
         _userCountryId.value = null
+        applyStorefront(null)
     }
 
     /** Loads the profile, rejects banned users, and publishes the session. Returns (ok, errorMessage). */
@@ -1448,6 +1472,7 @@ object BzeadRepository {
         _userPhone.value = profile?.optStringOrNull("phone") ?: meta.optStringOrNull("phone")
         _isLoggedIn.value = true
         loadUserData(s.userId)
+        authScope.launch { loadUserCountry() }
         registerPushToken()
         return Pair(true, null)
     }
