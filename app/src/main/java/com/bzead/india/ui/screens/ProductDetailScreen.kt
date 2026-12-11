@@ -176,10 +176,12 @@ fun ProductDetailScreen(
     var rpcPrice by remember(product.id) { mutableStateOf<Pair<Double, Double>?>(null) }
     LaunchedEffect(product.id, selectedSize, selectedColor, product.variants) {
         val override = VariantSelection.pricingVariant(product.variants, selectedSize, selectedColor)?.price
-        SupabaseClient.fetchVariantPublicPrice(product.id, override)?.let { if (it.first > 0) rpcPrice = it }
+        SupabaseClient.fetchVariantPublicPrice(product.id, override, product.currencyCode)?.let { if (it.first > 0) rpcPrice = it }
     }
-    val publicUnitPrice = currentVariant?.price?.takeIf { it > 0 } ?: product.price.takeIf { it > 0 } ?: rpcPrice?.first ?: 0.0
-    val effectiveMrp = product.mrp.takeIf { it > 0 } ?: rpcPrice?.second ?: (publicUnitPrice * 2)
+    // The public pricing RPC is authoritative (it applies country pricing and variant markup).
+    // Product.price is already converted to INR by withPublicPrices() and is only a fallback.
+    val publicUnitPrice = rpcPrice?.first?.takeIf { it > 0 } ?: product.price.takeIf { it > 0 } ?: 0.0
+    val effectiveMrp = rpcPrice?.second?.takeIf { it > 0 } ?: product.mrp.takeIf { it > 0 } ?: (publicUnitPrice * 2)
     val discountPercent = if (effectiveMrp > publicUnitPrice) Math.round((effectiveMrp - publicUnitPrice) / effectiveMrp * 100).toInt() else 0
     val gallery = remember(product, currentVariant, selectedColor) {
         VariantSelection.galleryImages(product, currentVariant, selectedColor)
