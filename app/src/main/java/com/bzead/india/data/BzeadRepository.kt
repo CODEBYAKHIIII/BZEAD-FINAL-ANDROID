@@ -1299,7 +1299,8 @@ object BzeadRepository {
                 platformShippingMargin = quote.platformShippingMargin,
                 expectedDeliveryDate = tat.maxExpectedDate,
                 expectedDeliveryDays = tat.maxTatDays,
-                currency = quote.currency
+                currency = quote.currency,
+                shippingProvider = quote.shippingProvider
             )
 
             if (!CheckoutApi.saveSnapshot(token, uid, paymentIntentId, rpcParams)) {
