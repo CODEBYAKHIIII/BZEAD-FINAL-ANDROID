@@ -198,8 +198,8 @@ object SupabaseClient {
         val prices = fetchPublicPrices(products.map { it.id })
         return products.map { p ->
             val rpcPair = prices[p.id]
-            val selling = if (p.price > 100.0) p.price else (rpcPair?.first?.takeIf { it > 0.0 } ?: p.price)
-            val markup = if (p.originalPrice > 100.0) p.originalPrice else (rpcPair?.second?.takeIf { it > 0.0 } ?: p.originalPrice)
+            val selling = rpcPair?.first?.takeIf { it > 0.0 } ?: p.price
+            val markup = rpcPair?.second?.takeIf { it > 0.0 } ?: p.originalPrice
             val strike = if (markup > selling) markup else selling
             p.copy(
                 price = selling,
