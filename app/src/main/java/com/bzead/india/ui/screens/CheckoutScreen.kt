@@ -69,8 +69,9 @@ private val CoBorder = Color(0xFFDDDDDD)
 private fun formatCheckoutPrice(amount: Double, currencyCode: String): String {
     val formatter = NumberFormat.getCurrencyInstance(Locale.US)
     runCatching { Currency.getInstance(currencyCode.uppercase()) }.getOrNull()?.let { formatter.currency = it }
-    formatter.minimumFractionDigits = 2
-    formatter.maximumFractionDigits = 2
+    val fractionDigits = if (currencyCode.uppercase() in setOf("BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF")) 0 else 2
+    formatter.minimumFractionDigits = fractionDigits
+    formatter.maximumFractionDigits = fractionDigits
     return formatter.format(amount)
 }
 
