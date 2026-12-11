@@ -58,7 +58,10 @@ data class CheckoutQuote(
     val variantSkus: List<String?>,
     val minimumOrder: MinimumOrderConstraint?,
     val currency: String = "INR",
-    val shippingProvider: String = "shiprocket"
+    val shippingProvider: String = "shiprocket",
+    val shippingRateId: String? = null,
+    val shippingCarrier: String? = null,
+    val shippingServiceLevel: String? = null
 )
 
 data class RazorpayOrder(val orderId: String, val keyId: String, val amount: Long, val currency: String)
@@ -72,6 +75,8 @@ sealed class VerifyOutcome {
 }
 
 data class TatResult(val maxTatDays: Int, val maxExpectedDate: String)
+
+private data class LiveShippingRate(val amount: Double, val currency: String, val rateId: String? = null, val carrier: String? = null, val serviceLevel: String? = null)
 
 /** Port of the web checkout pricing, serviceability, TAT and Razorpay services (bz-india `src/lib`). */
 internal object CheckoutApi {
@@ -491,6 +496,9 @@ internal object CheckoutApi {
         val subtotalInrByOrigin = mutableMapOf<String, Double>()
         val groups = linkedMapOf<String, MutableList<DomesticLine>>()
         var selectedShippingProvider = "shiprocket"
+        var selectedShippingRateId: String? = null
+        var selectedShippingCarrier: String? = null
+        var selectedShippingServiceLevel: String? = null
 
         filtered.forEachIndexed { index, item ->
             val productRow = productRows[item.productId]
@@ -593,21 +601,26 @@ internal object CheckoutApi {
             val cardAmount = if (destinationCountryId != null) rateCardStandardAmount(first.originCountryId, destinationCountryId, chargeable, token) else null
             val originIso = isoById[first.originCountryId].orEmpty().uppercase()
             val destinationIso = destinationIsoToken
-            val liveRate: Pair<Double, String>? = if (cardAmount != null) cardAmount else if (originIso == destinationIso && originIso in shippoDomesticCodes) {
+            val liveRate: LiveShippingRate? = if (cardAmount != null) {
+                LiveShippingRate(cardAmount.first, cardAmount.second)
+            } else if (originIso == destinationIso && originIso in shippoDomesticCodes) {
                 selectedShippingProvider = "shippo"
                 shippoStandardRate(originIso, first.pickupPincode, destinationIso, destPostal, chargeable,
                     group.maxOf { it.lengthCm }, group.maxOf { it.widthCm }, group.maxOf { it.heightCm }, token)
             } else if (originIso == destinationIso) {
-                shiprocketStandardRate(first.pickupPincode, destPostal, chargeable)?.let { it to "INR" }
+                shiprocketStandardRate(first.pickupPincode, destPostal, chargeable)?.let { LiveShippingRate(it, "INR") }
             } else if (originIso in shippoIntlCodes) {
                 selectedShippingProvider = "shippo"
                 shippoStandardRate(originIso, first.pickupPincode, destinationIso, destPostal, chargeable,
                     group.maxOf { it.lengthCm }, group.maxOf { it.widthCm }, group.maxOf { it.heightCm }, token)
             } else {
-                shiprocketInternationalStandardRate(first.pickupPincode, str(destinationCountryRow ?: JSONObject(), "country_name").ifEmpty { country }, destPostal, chargeable, token)?.let { it to "INR" }
+                shiprocketInternationalStandardRate(first.pickupPincode, str(destinationCountryRow ?: JSONObject(), "country_name").ifEmpty { country }, destPostal, chargeable, token)?.let { LiveShippingRate(it, "INR") }
             }
-            if (liveRate != null && liveRate.first >= 0) {
-                val rateInTarget = convertCurrency(liveRate.first, liveRate.second, targetCurrency)
+            if (liveRate != null && liveRate.amount >= 0) {
+                if (liveRate.rateId != null) selectedShippingRateId = liveRate.rateId
+                if (!liveRate.carrier.isNullOrBlank()) selectedShippingCarrier = liveRate.carrier
+                if (!liveRate.serviceLevel.isNullOrBlank()) selectedShippingServiceLevel = liveRate.serviceLevel
+                val rateInTarget = convertCurrency(liveRate.amount, liveRate.currency, targetCurrency)
                 for (line in group) shippingTotals[line.lineIndex] = r2(rateInTarget * (line.weightPerUnitKg * line.quantity / shareBase))
             } else if (originIso != destinationIso) {
                 throw CheckoutException("Live international shipping rates are unavailable for " + country + ". Please try again later.")
@@ -646,7 +659,10 @@ internal object CheckoutApi {
             variantSkus = variantSkus,
             minimumOrder = minimum,
             currency = targetCurrency,
-            shippingProvider = selectedShippingProvider
+            shippingProvider = selectedShippingProvider,
+            shippingRateId = selectedShippingRateId,
+            shippingCarrier = selectedShippingCarrier,
+            shippingServiceLevel = selectedShippingServiceLevel
         )
     }
 
@@ -674,7 +690,7 @@ internal object CheckoutApi {
         return null
     }
 
-    private suspend fun shippoStandardRate(fromCountry: String, fromZip: String, toCountry: String, toZip: String, weightKg: Double, lengthCm: Double, widthCm: Double, heightCm: Double, token: String): Pair<Double, String>? {
+    private suspend fun shippoStandardRate(fromCountry: String, fromZip: String, toCountry: String, toZip: String, weightKg: Double, lengthCm: Double, widthCm: Double, heightCm: Double, token: String): LiveShippingRate? {
         if (fromCountry.isBlank() || fromZip.isBlank() || toCountry.isBlank() || toZip.isBlank()) return null
         val body = JSONObject().put("from_country", fromCountry).put("from_zip", fromZip).put("to_country", toCountry).put("to_zip", toZip)
             .put("weight_g", Math.round(weightKg * 1000)).put("length_cm", lengthCm).put("width_cm", widthCm).put("height_cm", heightCm)
@@ -684,7 +700,8 @@ internal object CheckoutApi {
         val standard = json.optJSONObject("tiers")?.optJSONObject("standard") ?: json.optJSONObject("cheapest") ?: return null
         val rate = finiteNum(standard, "rate")
         val currency = str(standard, "currency").uppercase()
-        return if (rate >= 0 && currency.isNotBlank()) rate to currency else null
+        if (rate < 0 || currency.isBlank()) return null
+        return LiveShippingRate(rate, currency, str(standard, "rate_id").ifEmpty { null }, str(standard, "courier_name").ifEmpty { null }, str(standard, "service_level").ifEmpty { null })
     }
 
     private suspend fun shiprocketInternationalStandardRate(pickup: String, destinationCountry: String, destinationPostal: String, weightKg: Double, token: String): Double? {
@@ -965,7 +982,10 @@ internal object CheckoutApi {
         expectedDeliveryDate: String?,
         expectedDeliveryDays: Int?,
         currency: String = "INR",
-        shippingProvider: String = "shiprocket"
+        shippingProvider: String = "shiprocket",
+        shippingRateId: String? = null,
+        shippingCarrier: String? = null,
+        shippingServiceLevel: String? = null
     ): JSONObject {
         val rpcItems = JSONArray()
         for (item in items) {
@@ -1004,10 +1024,10 @@ internal object CheckoutApi {
             .put("p_actual_shipping_cost", actualShippingCost)
             .put("p_platform_shipping_margin", platformShippingMargin)
             .put("p_idempotency_key", "razorpay_$paymentIntentId")
-            .put("p_shipping_carrier", JSONObject.NULL)
-            .put("p_shipping_service_level", JSONObject.NULL)
+            .put("p_shipping_carrier", shippingCarrier ?: JSONObject.NULL)
+            .put("p_shipping_service_level", shippingServiceLevel ?: JSONObject.NULL)
             .put("p_shipping_provider", shippingProvider)
-            .put("p_shipping_rate_id", JSONObject.NULL)
+            .put("p_shipping_rate_id", shippingRateId ?: JSONObject.NULL)
             .put("p_expected_delivery_date", expectedDeliveryDate?.ifEmpty { null } ?: JSONObject.NULL)
             .put("p_expected_delivery_days", if (expectedDeliveryDays != null && expectedDeliveryDays != 0) expectedDeliveryDays else JSONObject.NULL)
             .put("p_payment_method", "razorpay")
