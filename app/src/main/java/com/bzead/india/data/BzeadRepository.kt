@@ -1303,7 +1303,10 @@ object BzeadRepository {
                 expectedDeliveryDate = tat.maxExpectedDate,
                 expectedDeliveryDays = tat.maxTatDays,
                 currency = quote.currency,
-                shippingProvider = quote.shippingProvider
+                shippingProvider = quote.shippingProvider,
+                shippingRateId = quote.shippingRateId,
+                shippingCarrier = quote.shippingCarrier,
+                shippingServiceLevel = quote.shippingServiceLevel
             )
 
             if (!CheckoutApi.saveSnapshot(token, uid, paymentIntentId, rpcParams)) {
