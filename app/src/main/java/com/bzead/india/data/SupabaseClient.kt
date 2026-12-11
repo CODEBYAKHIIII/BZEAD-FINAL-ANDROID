@@ -32,8 +32,12 @@ object SupabaseClient {
     private const val PRODUCT_FIELDS =
         "id,public_product_id,name,slug,description,price,mrp,discount_price,currency,image_url,images,seller_id,category,brand,stock,rating,review_count,is_featured,tags,item_condition,created_at"
 
-    /** Web storefront country (`INDIA_COUNTRY_NAME`), used for public product prices. */
+    /** Android storefront currently prices for India; keep aligned with the web destination country. */
     const val STOREFRONT_COUNTRY = "India"
+    private const val STOREFRONT_CURRENCY = "INR"
+    private const val EXCHANGE_RATE_CACHE_MS = 60 * 60 * 1000L
+    private var exchangeRatesCache: Map<String, Double> = emptyMap()
+    private var exchangeRatesFetchedAt: Long = 0L
 
     private fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
 
@@ -142,6 +146,7 @@ object SupabaseClient {
             price = price,
             originalPrice = price,
             mrp = price,
+            currencyCode = o.text("currency").trim().uppercase().ifEmpty { "INR" },
             discountPercent = 0,
             rating = if (o.isNull("rating")) 0f else o.optDouble("rating", 0.0).toFloat(),
             ratingCount = reviews,
@@ -169,6 +174,46 @@ object SupabaseClient {
         )
     }
 
+    /**
+     * Exchange rates are stored in public.countries.exchange_rate as units per USD,
+     * matching the web currency utility. Cache for one hour, as the web app does.
+     */
+    private suspend fun fetchExchangeRates(): Map<String, Double> {
+        val now = System.currentTimeMillis()
+        if (exchangeRatesCache.isNotEmpty() && now - exchangeRatesFetchedAt < EXCHANGE_RATE_CACHE_MS) {
+            return exchangeRatesCache
+        }
+        val response = SupabaseRest.request(
+            "GET",
+            "countries?select=currency_code,exchange_rate&is_active=eq.true&exchange_rate=not.is.null",
+            ANON_KEY
+        )
+        if (response.ok) {
+            val fetched = response.rows.objects().mapNotNull { row ->
+                val code = row.text("currency_code").trim().uppercase()
+                val rate = row.optDouble("exchange_rate", 0.0)
+                if (code.isNotEmpty() && rate > 0.0) code to rate else null
+            }.toMap()
+            if (fetched.isNotEmpty()) {
+                exchangeRatesCache = fetched
+                exchangeRatesFetchedAt = now
+            }
+        }
+        return exchangeRatesCache
+    }
+
+    /** Same USD-base conversion formula used by the website: amount / sourceRate * targetRate. */
+    private suspend fun convertPrice(amount: Double, sourceCurrency: String): Double {
+        if (!amount.isFinite() || amount == 0.0) return 0.0
+        val from = sourceCurrency.trim().uppercase().ifEmpty { STOREFRONT_CURRENCY }
+        if (from == STOREFRONT_CURRENCY) return amount
+        val rates = fetchExchangeRates()
+        val sourceRate = rates[from] ?: return amount
+        val targetRate = rates[STOREFRONT_CURRENCY] ?: return amount
+        if (sourceRate <= 0.0 || targetRate <= 0.0) return amount
+        return amount / sourceRate * targetRate
+    }
+
     /** Selling price and markup MRP from the public price RPC, keyed by product id. */
     private suspend fun fetchPublicPrices(ids: List<String>): Map<String, Pair<Double, Double>> {
         if (ids.isEmpty()) return emptyMap()
@@ -180,8 +225,8 @@ object SupabaseClient {
         }
     }
 
-    /** Web PDP price: RPC with the variant's price as an override when it has one, otherwise the plain RPC. Returns selling price to markup MRP. */
-    suspend fun fetchVariantPublicPrice(productId: String, overridePrice: Double?): Pair<Double, Double>? {
+    /** Web PDP equivalent: RPC prices (including variant override) converted from product currency to INR. */
+    suspend fun fetchVariantPublicPrice(productId: String, overridePrice: Double?, sourceCurrency: String): Pair<Double, Double>? {
         val body = JSONObject().put("p_product_ids", JSONArray().put(productId)).put("p_country", STOREFRONT_COUNTRY)
         val path = if (overridePrice != null && overridePrice > 0) {
             body.put("p_price_overrides", JSONObject().put(productId, overridePrice))
@@ -190,16 +235,24 @@ object SupabaseClient {
         val r = SupabaseRest.request("POST", path, ANON_KEY, body.toString())
         if (!r.ok) return null
         val row = r.rows.objects().firstOrNull { it.text("product_id") == productId } ?: return null
-        return Pair(row.optDouble("selling_price", 0.0), row.optDouble("markup_mrp", 0.0))
+        val sourceSelling = row.optDouble("selling_price", 0.0)
+        val sourceMrp = row.optDouble("markup_mrp", 0.0)
+        return Pair(
+            convertPrice(sourceSelling, sourceCurrency),
+            convertPrice(sourceMrp, sourceCurrency)
+        )
     }
 
-    /** Applies the RPC prices the way the web cards do: strike-through MRP only when `markup_mrp > price`. */
+    /** Applies the same source-currency conversion as ProductCard/useCurrency on the web. */
     suspend fun withPublicPrices(products: List<Product>): List<Product> {
         val prices = fetchPublicPrices(products.map { it.id })
         return products.map { p ->
             val rpcPair = prices[p.id]
-            val selling = rpcPair?.first?.takeIf { it > 0.0 } ?: p.price
-            val markup = rpcPair?.second?.takeIf { it > 0.0 } ?: p.originalPrice
+            val sourceCurrency = p.currencyCode.ifEmpty { STOREFRONT_CURRENCY }
+            val sellingSource = rpcPair?.first?.takeIf { it > 0.0 } ?: p.price
+            val markupSource = rpcPair?.second?.takeIf { it > 0.0 } ?: p.originalPrice
+            val selling = convertPrice(sellingSource, sourceCurrency)
+            val markup = convertPrice(markupSource, sourceCurrency)
             val strike = if (markup > selling) markup else selling
             p.copy(
                 price = selling,
