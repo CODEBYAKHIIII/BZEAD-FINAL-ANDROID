@@ -61,7 +61,8 @@ data class CheckoutQuote(
     val shippingProvider: String = "shiprocket",
     val shippingRateId: String? = null,
     val shippingCarrier: String? = null,
-    val shippingServiceLevel: String? = null
+    val shippingServiceLevel: String? = null,
+    val estimatedDeliveryDays: Int = 0
 )
 
 data class RazorpayOrder(val orderId: String, val keyId: String, val amount: Long, val currency: String)
@@ -76,7 +77,7 @@ sealed class VerifyOutcome {
 
 data class TatResult(val maxTatDays: Int, val maxExpectedDate: String)
 
-private data class LiveShippingRate(val amount: Double, val currency: String, val rateId: String? = null, val carrier: String? = null, val serviceLevel: String? = null)
+private data class LiveShippingRate(val amount: Double, val currency: String, val rateId: String? = null, val carrier: String? = null, val serviceLevel: String? = null, val estimatedDays: Int = 0)
 
 /** Port of the web checkout pricing, serviceability, TAT and Razorpay services (bz-india `src/lib`). */
 internal object CheckoutApi {
@@ -499,6 +500,7 @@ internal object CheckoutApi {
         var selectedShippingRateId: String? = null
         var selectedShippingCarrier: String? = null
         var selectedShippingServiceLevel: String? = null
+        var selectedEstimatedDeliveryDays = 0
 
         filtered.forEachIndexed { index, item ->
             val productRow = productRows[item.productId]
@@ -620,6 +622,7 @@ internal object CheckoutApi {
                 if (liveRate.rateId != null) selectedShippingRateId = liveRate.rateId
                 if (!liveRate.carrier.isNullOrBlank()) selectedShippingCarrier = liveRate.carrier
                 if (!liveRate.serviceLevel.isNullOrBlank()) selectedShippingServiceLevel = liveRate.serviceLevel
+                selectedEstimatedDeliveryDays = max(selectedEstimatedDeliveryDays, liveRate.estimatedDays)
                 val rateInTarget = convertCurrency(liveRate.amount, liveRate.currency, targetCurrency)
                 for (line in group) shippingTotals[line.lineIndex] = r2(rateInTarget * (line.weightPerUnitKg * line.quantity / shareBase))
             } else if (originIso != destinationIso) {
@@ -662,7 +665,8 @@ internal object CheckoutApi {
             shippingProvider = selectedShippingProvider,
             shippingRateId = selectedShippingRateId,
             shippingCarrier = selectedShippingCarrier,
-            shippingServiceLevel = selectedShippingServiceLevel
+            shippingServiceLevel = selectedShippingServiceLevel,
+            estimatedDeliveryDays = selectedEstimatedDeliveryDays
         )
     }
 
@@ -701,7 +705,7 @@ internal object CheckoutApi {
         val rate = finiteNum(standard, "rate")
         val currency = str(standard, "currency").uppercase()
         if (rate < 0 || currency.isBlank()) return null
-        return LiveShippingRate(rate, currency, str(standard, "rate_id").ifEmpty { null }, str(standard, "courier_name").ifEmpty { null }, str(standard, "service_level").ifEmpty { null })
+        return LiveShippingRate(rate, currency, str(standard, "rate_id").ifEmpty { null }, str(standard, "courier_name").ifEmpty { null }, str(standard, "service_level").ifEmpty { null }, finiteNum(standard, "estimated_delivery_days").toInt())
     }
 
     private suspend fun shiprocketInternationalStandardRate(pickup: String, destinationCountry: String, destinationPostal: String, weightKg: Double, token: String): Double? {
@@ -862,6 +866,8 @@ internal object CheckoutApi {
         if (!r.ok) return emptyMap()
         return rows(r).filter { str(it, "seller_id").isNotEmpty() }.associate { str(it, "id") to str(it, "seller_id") }
     }
+
+    fun dateAfterDays(days: Int): String = if (days > 0) todayPlus(days) else ""
 
     fun isIndiaCountry(country: String): Boolean = norm(country) in INDIA_TOKENS
 
