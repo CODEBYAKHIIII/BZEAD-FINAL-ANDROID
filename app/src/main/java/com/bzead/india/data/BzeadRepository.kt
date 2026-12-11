@@ -1205,7 +1205,15 @@ object BzeadRepository {
         val m = quote.minimumOrder?.takeIf { !it.isMet } ?: return null
         val remaining = (m.minimumInr - m.currentSubtotalInr).coerceAtLeast(0.0)
         return "Minimum order for India-origin products shipping to ${address.country.trim().ifEmpty { "selected destination" }} is " +
-            "${formatInr(m.minimumInr)} (${formatInr(m.minimumInr)}). Add ${formatStorefrontCurrency(remaining)} more to continue."
+            "${formatInr(m.minimumInr)}. Add ${formatInr(remaining)} more to continue."
+    }
+
+    private fun formatInr(v: Double): String {
+        val formatter = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.US)
+        formatter.currency = java.util.Currency.getInstance("INR")
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.format(v)
     }
 
     private fun formatStorefrontCurrency(v: Double): String {
