@@ -837,6 +837,8 @@ internal object CheckoutApi {
         return rows(r).filter { str(it, "seller_id").isNotEmpty() }.associate { str(it, "id") to str(it, "seller_id") }
     }
 
+    fun isIndiaCountry(country: String): Boolean = norm(country) in INDIA_TOKENS
+
     fun amountToMinorUnits(amount: Double, currency: String): Long {
         val code = currency.trim().uppercase()
         val exponent = when (code) { "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF" -> 0; "BHD", "IQD", "JOD", "KWD", "OMR", "TND" -> 3; else -> 2 }
