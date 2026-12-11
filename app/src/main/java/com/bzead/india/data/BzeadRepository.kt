@@ -1193,6 +1193,9 @@ object BzeadRepository {
         val address = activeAddress() ?: throw CheckoutException("Please add a delivery address before placing the order.")
         val base = buildCheckoutItems(token)
         if (base.isEmpty()) throw CheckoutException("Your cart is empty.")
+        CheckoutApi.checkStock(base, token)?.let { throw CheckoutException(it) }
+        val missingWeights = CheckoutApi.productsMissingWeight(base.map { it.productId }, token)
+        if (missingWeights.isNotEmpty()) throw CheckoutException("Package weight is missing for: " + missingWeights.joinToString(", ") + ". Please contact the seller.")
         val quote = CheckoutApi.calculateQuote(base, address.country, address.pinCode, token)
         minimumOrderMessage(address, quote)?.let { throw CheckoutException(it) }
         val amountMinor = CheckoutApi.amountToMinorUnits(quote.total, quote.currency)
