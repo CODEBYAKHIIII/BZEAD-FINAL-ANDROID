@@ -837,6 +837,20 @@ internal object CheckoutApi {
         return rows(r).filter { str(it, "seller_id").isNotEmpty() }.associate { str(it, "id") to str(it, "seller_id") }
     }
 
+    fun amountToMinorUnits(amount: Double, currency: String): Long {
+        val code = currency.trim().uppercase()
+        val exponent = when (code) { "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF" -> 0; "BHD", "IQD", "JOD", "KWD", "OMR", "TND" -> 3; else -> 2 }
+        val raw = Math.round(amount * Math.pow(10.0, exponent.toDouble()))
+        return if (exponent == 3) raw - (raw % 10) else raw
+    }
+
+    suspend fun resolveCountryIso2(country: String, token: String): String {
+        val rows = rows(get("countries?select=country_name,country_code,short_code,iso2&is_active=eq.true", token))
+        val target = norm(country)
+        val match = rows.firstOrNull { row -> tokenSet(str(row, "country_name"), str(row, "country_code"), str(row, "short_code"), str(row, "iso2")).contains(target) }
+        return match?.let { str(it, "iso2").ifEmpty { str(it, "country_code") } }?.uppercase().orEmpty()
+    }
+
     /** `products.id -> (sku, hsn_code)` used by `p_items.variant_info`. */
     suspend fun fetchProductMeta(productIds: List<String>, token: String): Map<String, Pair<String?, String?>> {
         val r = get("products?select=id,hsn_code,sku&id=${ids(productIds.distinct())}", token)
