@@ -67,9 +67,12 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
-/** Web `formatCurrency` for INR: en-IN grouping and exactly 2 decimals, e.g. ₹1,234.00. */
+/** Formats using the active storefront currency, matching the web currency context. */
+@Composable
 fun formatPrice(amount: Double): String {
-    val f = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
+    val currencyCode by BzeadRepository.storefrontCurrency.collectAsState()
+    val f = NumberFormat.getCurrencyInstance(Locale.US)
+    runCatching { java.util.Currency.getInstance(currencyCode) }.getOrNull()?.let { f.currency = it }
     f.minimumFractionDigits = 2
     f.maximumFractionDigits = 2
     return f.format(amount)
