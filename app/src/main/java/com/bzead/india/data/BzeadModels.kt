@@ -121,5 +121,5 @@ data class Product(
     val createdAt: String = "",
     val productTypeId: String = "",
     /** Original currency stored on the products row; public prices are converted to the storefront currency for display. */
-    val currencyCode: String = "INR"
+    val currencyCode: String = ""
 )
