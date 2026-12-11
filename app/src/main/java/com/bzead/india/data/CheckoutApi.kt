@@ -617,10 +617,10 @@ internal object CheckoutApi {
         }
 
         val actualShippingCost = shippingTotals.sum()
-        val subtotal = r2(lineTotals.sum())
-        val offerDiscount = r2(offerDiscounts.sum())
-        val shipping = r2(shippingTotals.sum())
-        val total = r2((subtotal - offerDiscount) + shipping)
+        val subtotal = roundCurrency(lineTotals.sum(), targetCurrency)
+        val offerDiscount = roundCurrency(offerDiscounts.sum(), targetCurrency)
+        val shipping = roundCurrency(shippingTotals.sum(), targetCurrency)
+        val total = roundCurrency((subtotal - offerDiscount) + shipping, targetCurrency)
 
         var minimum: MinimumOrderConstraint? = null
         for (rule in rows(minRulesRes)) {
@@ -847,6 +847,16 @@ internal object CheckoutApi {
     }
 
     fun isIndiaCountry(country: String): Boolean = norm(country) in INDIA_TOKENS
+
+    private fun currencyFractionDigits(currency: String): Int = when (currency.trim().uppercase()) {
+        "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF" -> 0
+        else -> 2
+    }
+
+    private fun roundCurrency(amount: Double, currency: String): Double {
+        val scale = Math.pow(10.0, currencyFractionDigits(currency).toDouble())
+        return Math.floor(amount * scale + 0.5) / scale
+    }
 
     fun amountToMinorUnits(amount: Double, currency: String): Long {
         val code = currency.trim().uppercase()
