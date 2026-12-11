@@ -22,7 +22,22 @@ export default {
       if (!productType || productType.includes("/") || productType.includes("\\\\") || productType.includes("..")) {
         return new Response("Bad Request", { status: 400 });
       }
-      object = await env.ICONS_BUCKET.get(`bzeadicons1/${productType}.webp`);
+      // Resolve the display name from Supabase to the actual uploaded R2 filename.
+      // Keep the key list limited to verified objects; do not guess missing assets.
+      const flatAliases = {
+        "baby brief / bloomer": "Baby Brief Bloomer.webp",
+        "baby vest / jabla": "Baby Vest Jabla.webp",
+        "girls training / beginner bra": "Girls Training Beginner Bra.webp",
+        "compression shorts": "Compression Shorts.webp",
+        "bandeau / tube bra": "Bandeau Tube Bra.webp",
+        "nursing / maternity bra": "Nursing Maternity Bra.webp",
+        "saree shapewear / petticoat": "Saree Shapewear Petticoat.webp",
+        "slip / underdress": "Slip Underdress.webp",
+        "stick-on / adhesive bra": "Stick-On Adhesive Bra.webp"
+      };
+      const aliasKey = flatAliases[productType.toLowerCase()];
+      const flatKey = aliasKey || `${productType}.webp`;
+      object = await env.ICONS_BUCKET.get(`bzeadicons1/${flatKey}`);
     } else if (parts.length === 4 && parts[0] === "icons" && parts[3].toLowerCase().endsWith(".webp")) {
       // Backward-compatible route for the older category/subcategory icon layout.
       let main, subcategory, productType;
