@@ -57,7 +57,8 @@ data class CheckoutQuote(
     val variantIds: List<String?>,
     val variantSkus: List<String?>,
     val minimumOrder: MinimumOrderConstraint?,
-    val currency: String = "INR"
+    val currency: String = "INR",
+    val shippingProvider: String = "shiprocket"
 )
 
 data class RazorpayOrder(val orderId: String, val keyId: String, val amount: Long, val currency: String)
@@ -438,6 +439,7 @@ internal object CheckoutApi {
             return amount / fromRate * toRate
         }
         val shippoIntlCodes = shippingConfigs.filter { str(it, "provider").equals("shippo", true) && it.optBoolean("international") }.map { str(it, "country_code").uppercase() }.toSet()
+        val shippoDomesticCodes = shippingConfigs.filter { str(it, "provider").equals("shippo", true) && it.optBoolean("domestic") }.map { str(it, "country_code").uppercase() }.toSet()
 
         if (destinationCountryId != null) {
             val r = get(
@@ -488,6 +490,7 @@ internal object CheckoutApi {
         val variantSkus = mutableListOf<String?>()
         val subtotalInrByOrigin = mutableMapOf<String, Double>()
         val groups = linkedMapOf<String, MutableList<DomesticLine>>()
+        var selectedShippingProvider = "shiprocket"
 
         filtered.forEachIndexed { index, item ->
             val productRow = productRows[item.productId]
@@ -590,9 +593,14 @@ internal object CheckoutApi {
             val cardAmount = if (destinationCountryId != null) rateCardStandardAmount(first.originCountryId, destinationCountryId, chargeable, token) else null
             val originIso = isoById[first.originCountryId].orEmpty().uppercase()
             val destinationIso = destinationIsoToken
-            val liveRate: Pair<Double, String>? = if (cardAmount != null) cardAmount else if (originIso == destinationIso) {
+            val liveRate: Pair<Double, String>? = if (cardAmount != null) cardAmount else if (originIso == destinationIso && originIso in shippoDomesticCodes) {
+                selectedShippingProvider = "shippo"
+                shippoStandardRate(originIso, first.pickupPincode, destinationIso, destPostal, chargeable,
+                    group.maxOf { it.lengthCm }, group.maxOf { it.widthCm }, group.maxOf { it.heightCm }, token)
+            } else if (originIso == destinationIso) {
                 shiprocketStandardRate(first.pickupPincode, destPostal, chargeable)?.let { it to "INR" }
             } else if (originIso in shippoIntlCodes) {
+                selectedShippingProvider = "shippo"
                 shippoStandardRate(originIso, first.pickupPincode, destinationIso, destPostal, chargeable,
                     group.maxOf { it.lengthCm }, group.maxOf { it.widthCm }, group.maxOf { it.heightCm }, token)
             } else {
@@ -637,7 +645,8 @@ internal object CheckoutApi {
             variantIds = variantIds,
             variantSkus = variantSkus,
             minimumOrder = minimum,
-            currency = targetCurrency
+            currency = targetCurrency,
+            shippingProvider = selectedShippingProvider
         )
     }
 
@@ -945,7 +954,8 @@ internal object CheckoutApi {
         platformShippingMargin: Double,
         expectedDeliveryDate: String?,
         expectedDeliveryDays: Int?,
-        currency: String = "INR"
+        currency: String = "INR",
+        shippingProvider: String = "shiprocket"
     ): JSONObject {
         val rpcItems = JSONArray()
         for (item in items) {
@@ -986,7 +996,7 @@ internal object CheckoutApi {
             .put("p_idempotency_key", "razorpay_$paymentIntentId")
             .put("p_shipping_carrier", JSONObject.NULL)
             .put("p_shipping_service_level", JSONObject.NULL)
-            .put("p_shipping_provider", "shiprocket")
+            .put("p_shipping_provider", shippingProvider)
             .put("p_shipping_rate_id", JSONObject.NULL)
             .put("p_expected_delivery_date", expectedDeliveryDate?.ifEmpty { null } ?: JSONObject.NULL)
             .put("p_expected_delivery_days", if (expectedDeliveryDays != null && expectedDeliveryDays != 0) expectedDeliveryDays else JSONObject.NULL)
