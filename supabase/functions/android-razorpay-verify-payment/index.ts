@@ -2,7 +2,7 @@
 // Android Razorpay payment settlement for destination-currency checkouts. Website payment functions remain unchanged.
 //
 // Deploy: supabase functions deploy android-razorpay-verify-payment --no-verify-jwt --use-api
-// Secrets: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET
+// Secrets: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, ANDROID_RAZORPAY_WEBHOOK_SECRET
 //
 // Two entry points, both ending in the same idempotent settlement:
 //  1. Razorpay webhook  (header x-razorpay-signature)  events: payment.captured, order.paid, payment.failed
@@ -441,9 +441,9 @@ async function handleWebhook(req: Request, signature: string): Promise<Response>
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-  const webhookSecret = Deno.env.get('RAZORPAY_WEBHOOK_SECRET')?.trim();
+  const webhookSecret = Deno.env.get('ANDROID_RAZORPAY_WEBHOOK_SECRET')?.trim();
   if (!webhookSecret) {
-    console.error('[android-razorpay-verify-payment] RAZORPAY_WEBHOOK_SECRET missing');
+    console.error('[android-razorpay-verify-payment] ANDROID_RAZORPAY_WEBHOOK_SECRET missing');
     return json({ error: 'Webhook not configured' }, 500);
   }
 
