@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bzead.india.data.BzeadRepository
+import com.bzead.india.data.BuyerRefundStatus
 import com.bzead.india.model.Order
 import com.bzead.india.model.OrderStatus
 import com.bzead.india.model.OrderTrackingEvent
@@ -109,12 +110,14 @@ fun OrderDetailScreen(
     var trackingEvents by remember(orderId) { mutableStateOf<List<OrderTrackingEvent>>(emptyList()) }
     var orderReturns by remember(orderId) { mutableStateOf<List<OrderReturnRecord>>(emptyList()) }
     var statusHistory by remember(orderId) { mutableStateOf<List<OrderStatusHistoryRecord>>(emptyList()) }
+    var refundStatus by remember(orderId) { mutableStateOf<BuyerRefundStatus?>(null) }
     LaunchedEffect(orderId) {
         try {
             BzeadRepository.refreshOrdersNow()
             trackingEvents = BzeadRepository.fetchOrderTrackingEvents(orderId)
             orderReturns = BzeadRepository.fetchOrderReturns(orderId)
             statusHistory = BzeadRepository.fetchOrderStatusHistory(orderId)
+            refundStatus = BzeadRepository.fetchBuyerRefundStatus(orderId)
         } finally {
             pageLoading = false
         }
@@ -218,6 +221,39 @@ fun OrderDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (order.status == OrderStatus.CANCELLED && refundStatus != null) {
+                val refund = refundStatus!!
+                val gatewayDone = refund.gatewayStatus in setOf("succeeded", "processed", "completed")
+                val refundTitle = when {
+                    refund.status == "rejected" -> "Refund Request Rejected"
+                    refund.status == "failed" || refund.gatewayStatus == "failed" -> "Refund Processing Failed"
+                    gatewayDone -> "Refund Completed"
+                    refund.status in setOf("accepted", "paid") -> "Refund Processing"
+                    else -> "Refund Request Submitted"
+                }
+                val refundMessage = when {
+                    refund.status == "rejected" -> "Your refund request was not approved. Please contact BZEAD support if you need assistance."
+                    refund.status == "failed" || refund.gatewayStatus == "failed" -> "The payment provider could not complete this refund. BZEAD will review the issue."
+                    gatewayDone -> "The refund has been processed by the payment provider. Please allow your bank or payment provider time to show the credit."
+                    refund.status in setOf("accepted", "paid") -> "Your refund has been approved and is being processed to your original payment method. Expected credit: within 48 hours."
+                    else -> "Your refund request is awaiting admin approval. Once approved, it will be refunded to your original payment method. Expected credit: within 48 hours after approval."
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    shape = RoundedCornerShape(12.dp),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Refund Status", fontWeight = FontWeight.Bold, color = TextPrimary)
+                        Text(refundTitle, fontWeight = FontWeight.Bold, color = if (gatewayDone) BzeadSuccess else BzeadPrimary)
+                        Text(refundMessage, fontSize = 12.sp, color = TextSecondary)
+                        PriceSummaryRow(label = "Refund Reference", value = refund.refundNumber.ifBlank { "-" })
+                        PriceSummaryRow(label = "Refund Amount", value = "${refund.currency} ${String.format(java.util.Locale.US, "%.2f", refund.amount)}")
+                        PriceSummaryRow(label = "Payment Method", value = "Original payment method")
+                    }
+                }
+            }
             if (activeTab == "tracking") {
             // Tracking Status Card
             Card(
@@ -625,6 +661,7 @@ fun OrderDetailScreen(
                             snackbarHostState.showSnackbar("Order cancelled successfully")
                             BzeadRepository.refreshOrders()
                             statusHistory = BzeadRepository.fetchOrderStatusHistory(order.id)
+                            refundStatus = BzeadRepository.fetchBuyerRefundStatus(order.id)
                         }
                     }
                 }) { Text(if (actionLoading) "Cancelling..." else "Cancel Order", color = Color(0xFFDC2626)) }
