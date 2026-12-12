@@ -420,7 +420,7 @@ internal object UserDataApi {
     suspend fun cancelBuyerOrder(token: String, orderId: String, reason: String): String? {
         val res = SupabaseRest.request(
             "POST",
-            "rpc/cancel_order_by_user",
+            "rpc/cancel_order_before_packing_by_user",
             token,
             JSONObject().put("p_order_id", orderId).put("p_reason", reason).toString()
         )
