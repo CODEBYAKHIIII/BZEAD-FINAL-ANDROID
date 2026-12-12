@@ -670,6 +670,11 @@ object BzeadRepository {
         authScope.launch { loadNotifications(uid) }
     }
 
+    suspend fun fetchBuyerRefundStatus(orderId: String): BuyerRefundStatus? {
+        val token = validToken() ?: return null
+        return UserDataApi.fetchBuyerRefundStatus(token, orderId)
+    }
+
     suspend fun fetchOrderTrackingEvents(orderId: String): List<OrderTrackingEvent> {
         val token = validToken() ?: return emptyList()
         return UserDataApi.fetchOrderTrackingEvents(token, orderId)
