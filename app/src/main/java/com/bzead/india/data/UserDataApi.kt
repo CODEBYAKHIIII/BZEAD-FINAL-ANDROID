@@ -383,7 +383,7 @@ internal object UserDataApi {
     suspend fun fetchBuyerRefundStatus(token: String, orderId: String): BuyerRefundStatus? {
         val res = SupabaseRest.request(
             "GET",
-            "refund_requests?select=refund_number,amount,currency,status,stripe_refund_status,requested_at,reviewed_at,paid_at&order_id=eq.$orderId&order= requested_at.desc&limit=1".replace("order= requested_at", "order=requested_at"),
+            "refund_requests?select=refund_number,amount,currency,status,stripe_refund_status,requested_at,reviewed_at,paid_at&order_id=eq.$orderId&order=requested_at.desc&limit=1",
             token
         )
         if (!res.ok) return null
