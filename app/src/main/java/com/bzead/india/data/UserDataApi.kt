@@ -17,6 +17,17 @@ import java.util.Locale
 import java.util.TimeZone
 
 /** Per-user Supabase tables (cart_items, wishlists, user_addresses, orders, notifications), same queries as the web app. */
+data class BuyerRefundStatus(
+    val refundNumber: String,
+    val amount: Double,
+    val currency: String,
+    val status: String,
+    val gatewayStatus: String,
+    val requestedAt: String,
+    val reviewedAt: String,
+    val paidAt: String
+)
+
 internal object UserDataApi {
 
     private val UUID_RE = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -367,6 +378,26 @@ internal object UserDataApi {
             }
         }
         return rows.map { parseOrder(it, latest[it.optString("id")]) }
+    }
+
+    suspend fun fetchBuyerRefundStatus(token: String, orderId: String): BuyerRefundStatus? {
+        val res = SupabaseRest.request(
+            "GET",
+            "refund_requests?select=refund_number,amount,currency,status,stripe_refund_status,requested_at,reviewed_at,paid_at&order_id=eq.$orderId&order= requested_at.desc&limit=1".replace("order= requested_at", "order=requested_at"),
+            token
+        )
+        if (!res.ok) return null
+        val row = res.rows.objects().firstOrNull() ?: return null
+        return BuyerRefundStatus(
+            refundNumber = row.str("refund_number").orEmpty(),
+            amount = row.num("amount") ?: 0.0,
+            currency = row.str("currency") ?: "INR",
+            status = row.str("status")?.lowercase().orEmpty(),
+            gatewayStatus = row.str("stripe_refund_status")?.lowercase().orEmpty(),
+            requestedAt = row.str("requested_at").orEmpty(),
+            reviewedAt = row.str("reviewed_at").orEmpty(),
+            paidAt = row.str("paid_at").orEmpty()
+        )
     }
 
     suspend fun fetchOrderTrackingEvents(token: String, orderId: String): List<OrderTrackingEvent> {
