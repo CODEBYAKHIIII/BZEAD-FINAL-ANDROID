@@ -229,7 +229,7 @@ fun OrderDetailScreen(
                     refund.status == "failed" || refund.gatewayStatus == "failed" -> "Refund Processing Failed"
                     gatewayDone -> "Refund Completed"
                     refund.status in setOf("accepted", "paid") -> "Refund Processing"
-                    else -> "Refund Request Submitted"
+                    else -> "Refund Processing"
                 }
                 val refundMessage = when {
                     refund.status == "rejected" -> "Your refund request was not approved. Please contact BZEAD support if you need assistance."
