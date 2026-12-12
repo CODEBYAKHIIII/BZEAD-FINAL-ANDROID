@@ -11,7 +11,7 @@ Both functions require these existing Supabase secrets:
 
 - `RAZORPAY_KEY_ID`
 - `RAZORPAY_KEY_SECRET`
-- `RAZORPAY_WEBHOOK_SECRET`
+- `ANDROID_RAZORPAY_WEBHOOK_SECRET`
 - Supabase's `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`
 
 No Razorpay secret is shipped in the Android app.
@@ -22,7 +22,7 @@ To recover an order if Android is closed after payment capture, add a separate w
 
 - URL: `https://aiiefgjfftmerayihpbv.supabase.co/functions/v1/android-razorpay-verify-payment`
 - Events: `payment.captured`, `order.paid`, and `payment.failed`
-- Secret: use the same value currently configured as Supabase `RAZORPAY_WEBHOOK_SECRET`.
+- Secret: use the value configured as Supabase `ANDROID_RAZORPAY_WEBHOOK_SECRET`. This is separate from the website's existing `RAZORPAY_WEBHOOK_SECRET`.
 
 Do not replace the existing website webhook. Keep the current website webhook URL and Stripe configuration unchanged.
 
