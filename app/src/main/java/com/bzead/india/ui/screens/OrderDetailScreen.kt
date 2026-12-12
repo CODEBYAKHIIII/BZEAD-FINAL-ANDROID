@@ -236,7 +236,7 @@ fun OrderDetailScreen(
                     refund.status == "failed" || refund.gatewayStatus == "failed" -> "The payment provider could not complete this refund. BZEAD will review the issue."
                     gatewayDone -> "The refund has been processed by the payment provider. Please allow your bank or payment provider time to show the credit."
                     refund.status in setOf("accepted", "paid") -> "Your refund has been approved and is being processed to your original payment method. Expected credit: within 48 hours."
-                    else -> "Your refund request is awaiting admin approval. Once approved, it will be refunded to your original payment method. Expected credit: within 48 hours after approval."
+                    else -> "Your refund request is awaiting admin approval. We aim to credit your original payment method within 48 hours."
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
