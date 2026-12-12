@@ -208,13 +208,50 @@ The following existing database functions were inspected and are used by the exi
 
 The existing `refund-payment` Edge Function is an administrator-triggered payout workflow, not an automatic refund triggered by customer cancellation. Its Razorpay refund helper has an INR limitation; do not assume that every international currency can be refunded through that helper.
 
-## 6. Website isolation
+## 6. Android backend separation and website isolation
 
-The Android app calls `cancel_order_before_packing_by_user`.
+### 6.1 Separate Android backend entry points
 
-The pre-existing website cancellation function, `cancel_order_by_user`, was not replaced by this Android-specific RPC. The website repository, website checkout, website Razorpay/Stripe configuration and web cancellation UI were not modified for this implementation.
+The Android application has its own backend-facing implementation for the relevant mobile flows. The Android app must call these Android-specific endpoints rather than reusing or changing the website's payment/cancellation endpoints.
 
-**Important architecture note:** The Android-specific cancellation entry point is isolated, but the refund request table and the administrator refund-review/payout functions described above are existing shared Supabase refund infrastructure. This work did not create a separate Android-only refund table, separate admin refund dashboard, or a separate Android-only payment-provider refund Edge Function. Do not describe the entire refund infrastructure as independently isolated from the website.
+| Android responsibility | Android-specific implementation |
+|---|---|
+| Cancel an order before packing | Supabase RPC: `public.cancel_order_before_packing_by_user(uuid, text)` |
+| Create a Razorpay payment order | Edge Function: `android-razorpay-create-order` |
+| Verify an Android Razorpay payment | Edge Function: `android-razorpay-verify-payment` |
+| Configure the Android Razorpay function routes | Android repository: `supabase/config.toml`, with separate `[functions.android-razorpay-create-order]` and `[functions.android-razorpay-verify-payment]` entries |
+| Android cancellation/refund API calls | Android app API/repository files described in Section 4 |
+
+The Android Razorpay Edge Function source is maintained separately under:
+
+- `supabase/functions/android-razorpay-create-order/index.ts`
+- `supabase/functions/android-razorpay-verify-payment/index.ts`
+
+These are separate Android function names and code paths. They are not replacements for the website's existing Razorpay functions. The Android cancellation RPC is also a separate function from the website's existing cancellation RPC.
+
+### 6.2 What is separate, and what is shared
+
+**Separate Android implementation:**
+- Android app API calls and repository integration.
+- Android cancellation RPC entry point.
+- Android Razorpay create-order and payment-verification Edge Functions.
+- Android-specific Edge Function configuration entries in this repository.
+- Android UI and customer-facing order/refund status presentation.
+
+**Shared backend infrastructure:**
+- The Android and website deployments currently use the same Supabase project/database. This is separation at the application endpoint/function level, not a second independent Supabase project or database.
+- Core order records and related order data remain in the shared database.
+- The `public.refund_requests` table is shared.
+- The existing administrator refund review and payout functions are shared.
+- The existing `refund-payment` Edge Function is the shared administrator-triggered refund payout workflow; it is not an Android-only payout function.
+
+Therefore, the accurate description is: **Android has its own payment and cancellation backend entry points, while selected database records and administrator refund infrastructure remain shared.** Do not describe the entire backend, database, or refund system as fully independent.
+
+### 6.3 Website protection boundary
+
+The website's existing cancellation function, `cancel_order_by_user`, remains separate and was not replaced by the Android-specific RPC. The website repository, website checkout, website Razorpay/Stripe configuration, website payment functions and web cancellation UI were not modified for this implementation.
+
+Future Android changes must continue to use Android-specific function names/configuration and must not modify website endpoints or payment configuration unless the user explicitly authorizes that work.
 
 ## 7. Refund status meanings
 
@@ -248,7 +285,7 @@ If BZEAD wants a strict 48-hour service-level commitment, an operational process
 The following items are **not implemented or not verified** by this change:
 
 1. **Automatic refund execution:** Cancellation creates a refund request; it does not automatically call Razorpay or Stripe to send money.
-2. **Dedicated Android refund payout integration:** The existing administrator refund tooling is used. A separate Android-only refund Edge Function/configuration has not been created.
+2. **Dedicated Android refund payout integration:** Android has separate Razorpay create-order and payment-verification Edge Functions, but it does not yet have a separate Android-only refund payout Edge Function. Refund payout still uses the existing shared administrator refund workflow.
 3. **Automated provider webhook/status synchronization:** No new webhook or background polling process was added to keep the Android status synchronized automatically.
 4. **48-hour enforcement:** The 48-hour message is a target shown to customers, not an automated SLA monitor or guaranteed settlement.
 5. **Refund notifications:** Dedicated push/email notifications for refund requested, approved, paid, rejected or failed have not been added here. The existing order-cancelled notification is still created.
@@ -287,4 +324,4 @@ Use a test order and test payment credentials before production verification.
 
 ---
 
-**Implementation summary:** Android cancellation is enforced server-side before packing/shipping markers, and successful paid cancellations create a refund request. Android Order Details displays the latest saved refund status and BZEAD's 48-hour credit target. Actual refund execution and provider settlement remain administrator/payment-provider operations and require end-to-end testing.
+**Implementation summary:** Android has separate app-side API integrations, an Android-specific cancellation RPC, and Android-specific Razorpay create-order/payment-verification Edge Functions with their own configuration entries. These Android endpoints are kept separate from the website's existing endpoints and payment configuration. Both applications still use the same Supabase project/database and shared order/refund records; the administrator refund review/payout workflow is also shared. Successful paid cancellations create a refund request, and Android Order Details displays the latest saved refund status and BZEAD's 48-hour credit target. Actual refund execution and provider settlement remain administrator/payment-provider operations and require end-to-end testing.
