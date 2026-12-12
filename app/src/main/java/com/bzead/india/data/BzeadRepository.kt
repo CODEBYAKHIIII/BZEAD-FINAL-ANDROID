@@ -1065,8 +1065,13 @@ object BzeadRepository {
 
     private val _checkoutState = MutableStateFlow<CheckoutState>(CheckoutState.Idle)
     val checkoutState: StateFlow<CheckoutState> = _checkoutState.asStateFlow()
+    private val _paymentVerificationVisible = MutableStateFlow(false)
+    val paymentVerificationVisible: StateFlow<Boolean> = _paymentVerificationVisible.asStateFlow()
     fun resetCheckoutState() {
-        if (_checkoutState.value !is CheckoutState.Processing) _checkoutState.value = CheckoutState.Idle
+        if (_checkoutState.value !is CheckoutState.Processing) {
+            _paymentVerificationVisible.value = false
+            _checkoutState.value = CheckoutState.Idle
+        }
     }
 
     /** Orders shown as "processing" while payment confirmation is still in flight (web temp pending orders). */
@@ -1322,6 +1327,7 @@ object BzeadRepository {
             )
             val payment = when (result) {
                 is RazorpayLauncher.Result.Dismissed -> {
+                    _paymentVerificationVisible.value = false
                     _checkoutState.value = CheckoutState.Idle
                     return
                 }
@@ -1329,6 +1335,7 @@ object BzeadRepository {
                 is RazorpayLauncher.Result.Success -> result.payment
             }
             paymentTaken = true
+            _paymentVerificationVisible.value = true
 
             var outcome = CheckoutApi.verifyPayment(checkoutToken(), payment)
             var attempt = 0
@@ -1346,11 +1353,13 @@ object BzeadRepository {
 
             if (orderId != null) {
                 finishCheckout(uid)
+                _paymentVerificationVisible.value = false
                 _checkoutState.value = CheckoutState.Success(orderId)
                 return
             }
 
             if (outcome is VerifyOutcome.Error && outcome.fatal) {
+                _paymentVerificationVisible.value = false
                 _checkoutState.value = CheckoutState.Failure("${outcome.message} Payment reference: ${payment.paymentId}")
                 return
             }
@@ -1380,6 +1389,7 @@ object BzeadRepository {
             )
             _tempOrders.value = listOf(temp) + _tempOrders.value.filterNot { it.id == tempId }.take(19)
             finishCheckout(uid)
+            _paymentVerificationVisible.value = false
             _checkoutState.value = CheckoutState.Success(tempId)
         } catch (e: Exception) {
             if (paymentTaken) {
@@ -1387,10 +1397,12 @@ object BzeadRepository {
                 val uid = session?.userId
                 if (recovered != null && uid != null) {
                     finishCheckout(uid)
+                    _paymentVerificationVisible.value = false
                     _checkoutState.value = CheckoutState.Success(recovered.first)
                     return
                 }
             }
+            _paymentVerificationVisible.value = false
             _checkoutState.value = CheckoutState.Failure(
                 e.message?.takeIf { it.isNotBlank() } ?: "Payment could not be completed right now. Please try again."
             )
