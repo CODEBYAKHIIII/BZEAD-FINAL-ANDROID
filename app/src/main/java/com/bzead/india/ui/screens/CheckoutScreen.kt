@@ -82,11 +82,11 @@ private fun PaymentVerificationScreen() {
                     color = Color(0xFF2563EB),
                     strokeWidth = 5.dp
                 )
-                Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = Color(0xFF2563EB),
-                    modifier = Modifier.size(28.dp)
+                Text(
+                    "✓",
+                    fontSize = 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF2563EB)
                 )
             }
             Spacer(Modifier.height(30.dp))
