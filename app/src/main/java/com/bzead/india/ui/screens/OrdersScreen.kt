@@ -355,7 +355,8 @@ fun OrderCard(
             val trackable = order.status in setOf(OrderStatus.SHIPPED, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED)
             val cancellable = order.status in setOf(OrderStatus.PENDING, OrderStatus.PROCESSING, OrderStatus.ACCEPTED)
             val returnable = order.status == OrderStatus.DELIVERED
-            if (trackable || cancellable || returnable) {
+            val cancellationLocked = order.status in setOf(OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY)
+            if (trackable || cancellable || returnable || cancellationLocked) {
                 Divider(Modifier.padding(vertical = 10.dp), color = Color(0xFFF1F5F9))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (trackable) TextButton(onClick = onTrack, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
@@ -364,9 +365,15 @@ fun OrderCard(
                     if (cancellable) TextButton(onClick = onCancel, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
                         Icon(Icons.Default.Close, null, tint = Color(0xFFDC2626), modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Cancel Order", color = Color(0xFFDC2626), fontSize = 11.sp)
                     }
+                    if (cancellationLocked) TextButton(onClick = {}, enabled = false, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
+                        Text("Cancellation Unavailable", fontSize = 11.sp)
+                    }
                     if (returnable) TextButton(onClick = onReturn, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
                         Icon(Icons.Default.CheckCircle, null, tint = Color(0xFFEA580C), modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Return / Refund", color = Color(0xFFEA580C), fontSize = 11.sp)
                     }
+                }
+                if (cancellationLocked) {
+                    Text("You may refuse delivery if the parcel appears tampered with.", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
