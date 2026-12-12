@@ -181,7 +181,7 @@ fun OrderDetailScreen(
                 }
             }
         }
-        if (order.status in setOf(OrderStatus.PENDING, OrderStatus.PROCESSING, OrderStatus.ACCEPTED) || order.status == OrderStatus.DELIVERED) {
+        if (order.status in setOf(OrderStatus.PENDING, OrderStatus.PROCESSING, OrderStatus.ACCEPTED, OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY) || order.status == OrderStatus.DELIVERED) {
             Row(
                 modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -190,12 +190,24 @@ fun OrderDetailScreen(
                     OutlinedButton(onClick = { showCancelDialog = true; actionError = null }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
                         Text("Cancel Order", color = Color(0xFFDC2626))
                     }
+                } else if (order.status in setOf(OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY)) {
+                    OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
+                        Text("Cancellation Unavailable")
+                    }
                 }
                 if (order.status == OrderStatus.DELIVERED) {
                     OutlinedButton(onClick = { returnItemId = null; showReturnDialog = true; actionError = null }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(8.dp)) {
                         Text("Return / Refund", color = Color(0xFFEA580C))
                     }
                 }
+            }
+            if (order.status in setOf(OrderStatus.PACKED, OrderStatus.SHIPPED, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY)) {
+                Text(
+                    "Cancellation is unavailable after packing. You may refuse delivery if the parcel appears tampered with.",
+                    modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
             }
         }
 
