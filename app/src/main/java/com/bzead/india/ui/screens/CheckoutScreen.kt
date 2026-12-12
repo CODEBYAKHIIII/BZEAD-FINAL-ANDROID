@@ -62,6 +62,61 @@ import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
 
+@Composable
+private fun PaymentVerificationScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .statusBarsPadding()
+            .padding(horizontal = 28.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(104.dp)) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(88.dp),
+                    color = Color(0xFF2563EB),
+                    strokeWidth = 5.dp
+                )
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFF2563EB),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Spacer(Modifier.height(30.dp))
+            Text(
+                "Verifying Your Payment",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF111827),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Please wait while we securely confirm your payment and create your order.",
+                fontSize = 15.sp,
+                lineHeight = 23.sp,
+                color = Color(0xFF6B7280),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(28.dp))
+            Text(
+                "Do not close the app or press Back.",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF9CA3AF),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
 private val CoPrice = Color(0xFFB12704)
 private val CoLink = Color(0xFF007185)
 private val CoBorder = Color(0xFFDDDDDD)
@@ -94,6 +149,7 @@ fun CheckoutScreen(
 
     remember { BzeadRepository.resetCheckoutState(); true }
     val checkoutState by BzeadRepository.checkoutState.collectAsState()
+    val paymentVerificationVisible by BzeadRepository.paymentVerificationVisible.collectAsState()
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
 
     var prepared by remember { mutableStateOf<BzeadRepository.PreparedPayment?>(null) }
@@ -126,12 +182,14 @@ fun CheckoutScreen(
         }
     }
 
-    BackHandler { leaveDialog = true }
+    BackHandler(enabled = !paymentVerificationVisible) { leaveDialog = true }
 
     val processing = checkoutState is CheckoutState.Processing
     val total = prepared?.quote?.total ?: 0.0
 
-    Column(modifier = modifier.fillMaxSize().background(Color(0xFFEAEDED))) {
+    if (paymentVerificationVisible) {
+        PaymentVerificationScreen()
+    } else Column(modifier = modifier.fillMaxSize().background(Color(0xFFEAEDED))) {
         com.bzead.india.ui.components.BzeadStandardHeader(title = "Checkout", onBack = { leaveDialog = true })
         HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 0.8.dp)
 
@@ -321,7 +379,7 @@ fun CheckoutScreen(
         }
     }
 
-    if (leaveDialog) {
+    if (leaveDialog && !paymentVerificationVisible) {
         AlertDialog(
             onDismissRequest = { leaveDialog = false },
             title = { Text("Leave Checkout?", fontWeight = FontWeight.Bold) },
